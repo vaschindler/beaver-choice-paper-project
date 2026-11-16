@@ -1,0 +1,6 @@
+.venv/
+.env
+munder_difflin.db
+__pycache__/
+.idea/
+.mcp.json

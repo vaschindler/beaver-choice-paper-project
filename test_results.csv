@@ -1,21 +1,194 @@
 request_id,request_date,cash_balance,inventory_value,response
-1,2025-04-01,45124.7,4875.3,"FULFILLED: 200 x Glossy paper, 100 x Cardstock, 100 x Colored paper. Total $65.00. Delivery by 2025-04-15. Subtotal $65.00; bulk discount 0%; quoted total $65.00."
-2,2025-04-03,45124.7,4875.3,UNFULFILLED: 300 x streamers (not stocked); 200 x balloons (not stocked) Quote not finalized. Subtotal $125.00; bulk discount 5%; quoted total $118.75.
-3,2025-04-04,45124.7,4875.3,UNFULFILLED: 5000 x A3 paper (not stocked) Quote not finalized. Subtotal $525.00; bulk discount 10%; quoted total $472.50.
-4,2025-04-05,45207.07,4788.55,"FULFILLED: 500 x Cardstock, 250 x A4 paper. Total $83.12. Delivery by 2025-04-15. Subtotal $87.50; bulk discount 5%; quoted total $83.12."
-5,2025-04-05,45207.07,4788.55,UNFULFILLED: 500 x 8 (not stocked); 200 x decorative washi tape (not stocked) Quote not finalized. Subtotal $45.00; bulk discount 0%; quoted total $45.00.
-6,2025-04-06,45207.07,4788.55,"FULFILLED: 500 x Construction paper, 300 x A4 paper, 200 x Cardstock. Total $72.00. Delivery by 2025-04-15. Subtotal $80.00; bulk discount 10%; quoted total $72.00."
-7,2025-04-07,45207.07,4788.55,UNFULFILLED: 1000 x matte A3 paper (not stocked) Quote not finalized. Subtotal $430.00; bulk discount 10%; quoted total $387.00.
-8,2025-04-07,45207.07,4788.55,UNFULFILLED: 1000 x A4 matte paper (not stocked); 2000 x A5 colored paper (not stocked); 3000 x A4 recycled paper (not stocked) Quote not finalized. Subtotal $100.00; bulk discount 5%; quoted total $95.00.
-9,2025-04-07,45207.07,4788.55,UNFULFILLED: 200 x A4 white printer paper (stock 0; supplier delivery 2025-04-11); 50 x 100% recycled kraft paper envelopes (not stocked) Quote not finalized. Subtotal $20.00; bulk discount 0%; quoted total $20.00.
-13,2025-04-08,45207.07,4788.55,UNFULFILLED: 500 x A4 printing paper (stock 0; supplier delivery 2025-04-12); 200 x cardstock (stock 0; supplier delivery 2025-04-12) Quote not finalized. Subtotal $0.00; bulk discount 0%; quoted total $0.00. Compared with 3 similar historical quote(s).
-12,2025-04-08,45207.07,4788.55,"FULFILLED: 200 x Cardstock, 500 x A4 paper, 100 x Paper napkins. Total $54.15. Delivery by 2025-04-15. Subtotal $57.00; bulk discount 5%; quoted total $54.15."
-10,2025-04-08,45207.07,4788.55,"FULFILLED: 500 x Glossy paper, 300 x Cardstock. Total $137.75. Delivery by 2025-04-15. Subtotal $145.00; bulk discount 5%; quoted total $137.75."
-11,2025-04-08,45207.07,4788.55,UNFULFILLED: 300 x A4 matte paper (not stocked) Quote not finalized. Subtotal $100.00; bulk discount 5%; quoted total $95.00.
-14,2025-04-09,45205.07,4788.55,UNFULFILLED: 5000 x A4 paper (stock 0; supplier delivery 2025-04-16); 2000 x poster paper in various colors (not stocked) Quote not finalized. Subtotal $75.00; bulk discount 5%; quoted total $71.25.
-15,2025-04-12,45267.47,4710.049999999999,UNFULFILLED: 10000 x A4 white paper (stock 0; supplier delivery 2025-04-19); 5000 x A3 colored paper (assorted colors) (not stocked); 500 x cardboard (not stocked) Quote not finalized. Subtotal $0.00; bulk discount 0%; quoted total $0.00.
-16,2025-04-13,45267.47,4710.049999999999,UNFULFILLED: 500 x A4 printer paper (stock 0; supplier delivery 2025-04-17); 200 x colorful construction paper (stock 0; supplier delivery 2025-04-17) Quote not finalized. Subtotal $100.00; bulk discount 0%; quoted total $100.00.
-17,2025-04-14,45267.47,4710.049999999999,UNFULFILLED: 1000 x A4 white printer paper (stock 0; supplier delivery 2025-04-18); 500 x A3 colored paper (assorted colors) (not stocked); 2000 x table napkins (white) (not stocked); 1000 x paper cups (biodegradable) (stock 0; supplier delivery 2025-04-18) Quote not finalized. Subtotal $50.00; bulk discount 5%; quoted total $47.50.
-18,2025-04-14,45267.47,4710.049999999999,UNFULFILLED: 500 x high-quality white cardstock (stock 0; supplier delivery 2025-04-18); 1000 x standard printing paper (stock 0; supplier delivery 2025-04-18); 200 x colored paper in assorted colors (not stocked) Quote not finalized. Subtotal $0.00; bulk discount 0%; quoted total $0.00.
-19,2025-04-15,45267.47,4710.049999999999,UNFULFILLED: 2000 x A4 glossy paper (stock 0; supplier delivery 2025-04-22); 1500 x A3 matte paper (not stocked) Quote not finalized. Subtotal $150.00; bulk discount 10%; quoted total $135.00.
-20,2025-04-17,45267.47,4710.049999999999,UNFULFILLED: 2000 x posters (not stocked); 10000 x tickets (not stocked) Quote not finalized. Subtotal $750.00; bulk discount 10%; quoted total $675.00.
+1,2025-04-01,45124.7,4875.3,"FULFILLED: all requested lines are booked.
+Request date 2025-04-01; requested delivery by 2025-04-15.
+Booked (available):
+- Line 1: 200 sheets of ""A4 glossy paper"" -> 200 x Glossy paper at $0.20 = $40.00. Not confirmed by our catalog: A4 size (the catalog lists this item without a size). Our catalog item is the generic version; tell us if any of these is essential.
+- Line 2: 100 sheets of ""heavy cardstock (white)"" -> 100 x Cardstock at $0.15 = $15.00. Not confirmed by our catalog: heavy, white. Our catalog item is the generic version; tell us if any of these is essential.
+- Line 3: 100 sheets of ""colored paper (assorted colors)"" -> 100 x Colored paper at $0.10 = $10.00. Not confirmed by our catalog: assorted colors. Our catalog item is the generic version; tell us if any of these is essential.
+Price: subtotal $65.00; no bulk discount (5% applies from 500 units, 10% from 1,000 units); total charged $65.00.
+Booked items will be ready for delivery on 2025-04-01, on or before your requested date."
+2,2025-04-03,45124.7,4875.3,"PARTIALLY FULFILLED: 2 of 3 requested lines are booked; 1 is not.
+Request date 2025-04-03; requested delivery by 2025-04-15.
+Booked (available):
+- Line 1: 500 sheets of ""colorful poster paper"" -> 500 x Poster paper at $0.25 = $125.00. Not confirmed by our catalog: colorful. Our catalog item is the generic version; tell us if any of these is essential.
+- Line 2: 300 rolls of ""streamers"" -> 300 x Party streamers at $0.05 = $15.00.
+Not available (product or specification not offered):
+- Line 3: 200 ""balloons"": this product is not in our catalog.
+Price: subtotal $140.00; bulk discount 5% for 800 units (-$7.00); total charged $133.00. This price covers only the booked line(s) 1, 2, not the full request; the other lines were not priced or charged.
+Booked items will be ready for delivery on 2025-04-07, on or before your requested date.
+We are happy to quote alternatives or a later delivery date for the other lines.
+Pricing was checked against 1 similar past quote(s)."
+3,2025-04-04,45124.7,4875.3,"PARTIALLY FULFILLED: 2 of 3 requested lines are booked; 1 is not.
+Request date 2025-04-04; requested delivery by 2025-04-15.
+Booked (available):
+- Line 1: 10,000 sheets of ""A4 paper"" -> 10,000 x A4 paper at $0.05 = $500.00.
+- Line 3: 500 reams of ""printer paper"" -> 250,000 x A4 paper at $0.05 = $12,500.00. Assumed: no size was given, so standard A4 sheets were quoted; 1 ream = 500 sheets.
+Not available (product or specification not offered):
+- Line 2: 5,000 sheets of ""A3 paper"": size A3 is not offered; the closest catalog item 'A4 paper' is a different size.
+Price: subtotal $13,000.00; bulk discount 10% for 260,000 units (-$1,300.00); total charged $11,700.00. This price covers only the booked line(s) 1, 3, not the full request; the other lines were not priced or charged.
+Booked items will be ready for delivery on 2025-04-11, on or before your requested date.
+We are happy to quote alternatives or a later delivery date for the other lines.
+Pricing was checked against 3 similar past quote(s)."
+4,2025-04-05,45124.7,4875.3,"PARTIALLY FULFILLED: 1 of 2 requested lines are booked; 1 is not.
+Request date 2025-04-05; requested delivery by 2025-04-15.
+Booked (available):
+- Line 2: 250 sheets of ""A4 size printer paper"" -> 250 x A4 paper at $0.05 = $12.50.
+Not available (product or specification not offered):
+- Line 1: 500 sheets of ""high-quality recycled cardstock in various colors"": we do not stock a recycled version; our catalog item 'Cardstock' does not meet that specification.
+Price: subtotal $12.50; no bulk discount (5% applies from 500 units, 10% from 1,000 units); total charged $12.50. This price covers only the booked line(s) 2, not the full request; the other lines were not priced or charged.
+Booked items will be ready for delivery on 2025-04-09, on or before your requested date.
+We are happy to quote alternatives or a later delivery date for the other lines.
+Pricing was checked against 3 similar past quote(s)."
+5,2025-04-05,45124.7,4875.3,"PARTIALLY FULFILLED: 2 of 3 requested lines are booked; 1 is not.
+Request date 2025-04-05; requested delivery by 2025-04-15.
+Booked (available):
+- Line 2: 300 sheets of ""cardstock in various colors"" -> 300 x Cardstock at $0.15 = $45.00. Not confirmed by our catalog: various colors. Our catalog item is the generic version; tell us if any of these is essential.
+- Line 3: 200 rolls of ""decorative washi tape"" -> 200 x Decorative adhesive tape (washi tape) at $0.20 = $40.00.
+Not available (product or specification not offered):
+- Line 1: 500 sheets of ""8.5""x11"" colored paper"": size 8.5X11 is not offered for 'Colored paper'; only our standard sheet is available.
+Price: subtotal $85.00; bulk discount 5% for 500 units (-$4.25); total charged $80.75. This price covers only the booked line(s) 2, 3, not the full request; the other lines were not priced or charged.
+Booked items will be ready for delivery on 2025-04-09, on or before your requested date.
+We are happy to quote alternatives or a later delivery date for the other lines."
+6,2025-04-06,45123.95,4876.05,"FULFILLED: all requested lines are booked.
+Request date 2025-04-06; requested delivery by 2025-04-15.
+Booked (available):
+- Line 1: 500 sheets of ""colorful construction paper"" -> 500 x Construction paper at $0.07 = $35.00. Not confirmed by our catalog: colorful. Our catalog item is the generic version; tell us if any of these is essential.
+- Line 2: 300 sheets of ""white printer paper"" -> 300 x A4 paper at $0.05 = $15.00. Assumed: no size was given, so standard A4 sheets were quoted. Not confirmed by our catalog: white. Our catalog item is the generic version; tell us if any of these is essential.
+- Line 3: 200 sheets of ""cardstock in various colors"" -> 200 x Cardstock at $0.15 = $30.00. Not confirmed by our catalog: various colors. Our catalog item is the generic version; tell us if any of these is essential.
+Price: subtotal $80.00; bulk discount 10% for 1,000 units (-$8.00); total charged $72.00.
+Booked items will be ready for delivery on 2025-04-10, on or before your requested date."
+7,2025-04-07,45116.95,4876.05,"PARTIALLY FULFILLED: 2 of 4 requested lines are booked; 2 are not.
+Request date 2025-04-07; requested delivery by 2025-04-15.
+Booked (available):
+- Line 1: 500 sheets of ""glossy A4 paper"" -> 500 x Glossy paper at $0.20 = $100.00. Not confirmed by our catalog: A4 size (the catalog lists this item without a size). Our catalog item is the generic version; tell us if any of these is essential.
+- Line 4: 200 sheets of ""heavyweight cardstock"" -> 200 x Cardstock at $0.15 = $30.00. Not confirmed by our catalog: heavyweight. Our catalog item is the generic version; tell us if any of these is essential.
+Not available (product or specification not offered):
+- Line 2: 1,000 sheets of ""matte A3 paper"": size A3 is not offered for 'Matte paper'; only our standard sheet is available.
+- Line 3: 300 ""poster boards (24"" x 36"")"": this product is not in our catalog.
+Price: subtotal $130.00; bulk discount 5% for 700 units (-$6.50); total charged $123.50. This price covers only the booked line(s) 1, 4, not the full request; the other lines were not priced or charged.
+Booked items will be ready for delivery on 2025-04-11, on or before your requested date.
+We are happy to quote alternatives or a later delivery date for the other lines.
+Pricing was checked against 3 similar past quote(s)."
+8,2025-04-07,45116.95,4876.05,"PARTIALLY FULFILLED: 3 of 4 requested lines are booked; 1 is not.
+Request date 2025-04-07; requested delivery by 2025-04-15.
+Booked (available):
+- Line 1: 500 sheets of ""A4 glossy paper"" -> 500 x Glossy paper at $0.20 = $100.00. Not confirmed by our catalog: A4 size (the catalog lists this item without a size). Our catalog item is the generic version; tell us if any of these is essential.
+- Line 2: 1,000 sheets of ""A4 matte paper"" -> 1,000 x Matte paper at $0.18 = $180.00. Not confirmed by our catalog: A4 size (the catalog lists this item without a size). Our catalog item is the generic version; tell us if any of these is essential.
+- Line 4: 3,000 sheets of ""A4 recycled paper"" -> 3,000 x Recycled paper at $0.08 = $240.00. Not confirmed by our catalog: A4 size (the catalog lists this item without a size). Our catalog item is the generic version; tell us if any of these is essential.
+Not available (product or specification not offered):
+- Line 3: 2,000 sheets of ""A5 colored paper"": size A5 is not offered for 'Colored paper'; only our standard sheet is available.
+Price: subtotal $520.00; bulk discount 10% for 4,500 units (-$52.00); total charged $468.00. This price covers only the booked line(s) 1, 2, 4, not the full request; the other lines were not priced or charged.
+Booked items will be ready for delivery on 2025-04-14, on or before your requested date.
+We are happy to quote alternatives or a later delivery date for the other lines.
+Pricing was checked against 1 similar past quote(s)."
+9,2025-04-07,45116.95,4876.05,"UNFULFILLED: order not booked, nothing charged.
+Request date 2025-04-07; requested delivery by 2025-04-10.
+Cannot be delivered by your deadline (late):
+- Line 1: 200 sheets of ""A4 white printer paper"": none in stock; a supplier restock of 200 would arrive 2025-04-11, after your 2025-04-10 deadline.
+Not available (product or specification not offered):
+- Line 2: 100 sheets of ""A3 glossy paper"": size A3 is not offered for 'Glossy paper'; only our standard sheet is available.
+- Line 3: 50 packets of ""100% recycled kraft paper envelopes"": this product is not in our catalog.
+We are happy to quote catalog alternatives or a later delivery date."
+10,2025-04-08,45116.95,4876.05,"FULFILLED: all requested lines are booked.
+Request date 2025-04-08; requested delivery by 2025-04-15.
+Booked (available):
+- Line 1: 500 sheets of ""high-quality glossy paper"" -> 500 x Glossy paper at $0.20 = $100.00. Not confirmed by our catalog: high-quality. Our catalog item is the generic version; tell us if any of these is essential.
+- Line 2: 300 sheets of ""sturdy cardstock"" -> 300 x Cardstock at $0.15 = $45.00. Not confirmed by our catalog: sturdy. Our catalog item is the generic version; tell us if any of these is essential.
+Price: subtotal $145.00; bulk discount 5% for 800 units (-$7.25); total charged $137.75.
+Booked items will be ready for delivery on 2025-04-12, on or before your requested date.
+Pricing was checked against 3 similar past quote(s)."
+11,2025-04-08,45116.95,4876.05,"PARTIALLY FULFILLED: 1 of 2 requested lines are booked; 1 is not.
+Request date 2025-04-08; requested delivery by 2025-04-15.
+Booked (available):
+- Line 2: 300 sheets of ""A4 matte paper"" -> 300 x Matte paper at $0.18 = $54.00. Not confirmed by our catalog: A4 size (the catalog lists this item without a size). Our catalog item is the generic version; tell us if any of these is essential.
+Not available (product or specification not offered):
+- Line 1: 500 sheets of ""A3 glossy paper"": size A3 is not offered for 'Glossy paper'; only our standard sheet is available.
+Price: subtotal $54.00; no bulk discount (5% applies from 500 units, 10% from 1,000 units); total charged $54.00. This price covers only the booked line(s) 2, not the full request; the other lines were not priced or charged.
+Booked items will be ready for delivery on 2025-04-12, on or before your requested date.
+We are happy to quote alternatives or a later delivery date for the other lines.
+Pricing was checked against 3 similar past quote(s)."
+12,2025-04-08,45116.95,4876.05,"FULFILLED: all requested lines are booked.
+Request date 2025-04-08; requested delivery by 2025-04-15.
+Booked (available):
+- Line 1: 200 sheets of ""colorful cardstock"" -> 200 x Cardstock at $0.15 = $30.00. Not confirmed by our catalog: colorful. Our catalog item is the generic version; tell us if any of these is essential.
+- Line 2: 500 sheets of ""standard printer paper"" -> 500 x A4 paper at $0.05 = $25.00. Assumed: no size was given, so standard A4 sheets were quoted.
+- Line 3: 100 ""paper napkins"" -> 100 x Paper napkins at $0.02 = $2.00.
+Price: subtotal $57.00; bulk discount 5% for 800 units (-$2.85); total charged $54.15.
+Booked items will be ready for delivery on 2025-04-12, on or before your requested date."
+13,2025-04-08,45116.95,4876.05,"UNFULFILLED: order not booked, nothing charged.
+Request date 2025-04-08; requested delivery by 2025-04-10.
+Cannot be delivered by your deadline (late):
+- Line 1: 500 sheets of ""A4 printing paper"": none in stock; a supplier restock of 500 would arrive 2025-04-12, after your 2025-04-10 deadline.
+- Line 2: 200 sheets of ""cardstock"": none in stock; a supplier restock of 200 would arrive 2025-04-12, after your 2025-04-10 deadline.
+We are happy to quote catalog alternatives or a later delivery date."
+14,2025-04-09,45155.7,4831.05,"PARTIALLY FULFILLED: 1 of 3 requested lines are booked; 2 are not.
+Request date 2025-04-09; requested delivery by 2025-04-15.
+Booked (available):
+- Line 3: 500 sheets of ""cardstock"" -> 500 x Cardstock at $0.15 = $75.00.
+Cannot be delivered by your deadline (late):
+- Line 1: 5,000 sheets of ""A4 paper"": none in stock; a supplier restock of 5,000 would arrive 2025-04-16, after your 2025-04-15 deadline.
+- Line 2: 2,000 sheets of ""poster paper in various colors"": none in stock; a supplier restock of 2,000 would arrive 2025-04-16, after your 2025-04-15 deadline.
+Price: subtotal $75.00; bulk discount 5% for 500 units (-$3.75); total charged $71.25. This price covers only the booked line(s) 3, not the full request; the other lines were not priced or charged.
+Booked items will be ready for delivery on 2025-04-13, on or before your requested date.
+We are happy to quote alternatives or a later delivery date for the other lines.
+Pricing was checked against 3 similar past quote(s)."
+15,2025-04-12,43674.1,4810.05,"UNFULFILLED: order not booked, nothing charged.
+Request date 2025-04-12; requested delivery by 2025-04-15.
+Cannot be delivered by your deadline (late):
+- Line 1: 10,000 sheets of ""A4 white paper"": none in stock; a supplier restock of 10,000 would arrive 2025-04-19, after your 2025-04-15 deadline.
+Not available (product or specification not offered):
+- Line 2: 5,000 sheets of ""A3 colored paper (assorted colors)"": size A3 is not offered for 'Colored paper'; only our standard sheet is available.
+- Line 3: 500 reams of ""cardboard"": this product is not in our catalog.
+We are happy to quote catalog alternatives or a later delivery date."
+16,2025-04-13,43670.35,4810.05,"UNFULFILLED: order not booked, nothing charged.
+Request date 2025-04-13; requested delivery by 2025-04-15.
+Cannot be delivered by your deadline (late):
+- Line 1: 500 sheets of ""A4 printer paper"": none in stock; a supplier restock of 500 would arrive 2025-04-17, after your 2025-04-15 deadline.
+- Line 2: 200 sheets of ""colorful construction paper"": none in stock; a supplier restock of 200 would arrive 2025-04-17, after your 2025-04-15 deadline.
+Not available (product or specification not offered):
+- Line 3: 100 sheets of ""poster board"": this product is not in our catalog.
+We are happy to quote catalog alternatives or a later delivery date."
+17,2025-04-14,43898.35,4710.05,"UNFULFILLED: order not booked, nothing charged.
+Request date 2025-04-14; requested delivery by 2025-04-15.
+Cannot be delivered by your deadline (late):
+- Line 1: 1,000 sheets of ""A4 white printer paper"": none in stock; a supplier restock of 1,000 would arrive 2025-04-18, after your 2025-04-15 deadline.
+- Line 3: 2,000 ""table napkins (white)"": none in stock; a supplier restock of 2,000 would arrive 2025-04-21, after your 2025-04-15 deadline.
+Not available (product or specification not offered):
+- Line 2: 500 sheets of ""A3 colored paper (assorted colors)"": size A3 is not offered for 'Colored paper'; only our standard sheet is available.
+- Line 4: 1,000 ""paper cups (biodegradable)"": we do not stock a biodegradable version of 'Paper cups'.
+- Line 5: 500 ""paper plates (biodegradable)"": we do not stock a biodegradable version of 'Paper plates'.
+We are happy to quote catalog alternatives or a later delivery date."
+18,2025-04-14,43918.35,4690.05,"PARTIALLY FULFILLED: 1 of 3 requested lines are booked; 2 are not.
+Request date 2025-04-14; requested delivery by 2025-04-15.
+Booked (available):
+- Line 3: 200 sheets of ""colored paper in assorted colors"" -> 200 x Colored paper at $0.10 = $20.00. Not confirmed by our catalog: assorted colors. Our catalog item is the generic version; tell us if any of these is essential.
+Cannot be delivered by your deadline (late):
+- Line 1: 500 sheets of ""high-quality white cardstock"": none in stock; a supplier restock of 500 would arrive 2025-04-18, after your 2025-04-15 deadline.
+- Line 2: 1,000 sheets of ""standard printing paper"": none in stock; a supplier restock of 1,000 would arrive 2025-04-18, after your 2025-04-15 deadline.
+Price: subtotal $20.00; no bulk discount (5% applies from 500 units, 10% from 1,000 units); total charged $20.00. This price covers only the booked line(s) 3, not the full request; the other lines were not priced or charged.
+Booked items will be ready for delivery on 2025-04-14, on or before your requested date.
+We are happy to quote alternatives or a later delivery date for the other lines.
+Pricing was checked against 3 similar past quote(s)."
+19,2025-04-15,43918.35,4690.05,"PARTIALLY FULFILLED: 1 of 3 requested lines are booked; 2 are not.
+Request date 2025-04-15; requested delivery by 2025-04-20.
+Booked (available):
+- Line 3: 1,000 sheets of ""cardstock in assorted colors"" -> 1,000 x Cardstock at $0.15 = $150.00. Not confirmed by our catalog: assorted colors. Our catalog item is the generic version; tell us if any of these is essential.
+Cannot be delivered by your deadline (late):
+- Line 1: 2,000 sheets of ""A4 glossy paper"": none in stock; a supplier restock of 2,000 would arrive 2025-04-22, after your 2025-04-20 deadline.
+Not available (product or specification not offered):
+- Line 2: 1,500 sheets of ""A3 matte paper"": size A3 is not offered for 'Matte paper'; only our standard sheet is available.
+Price: subtotal $150.00; bulk discount 10% for 1,000 units (-$15.00); total charged $135.00. This price covers only the booked line(s) 3, not the full request; the other lines were not priced or charged.
+Booked items will be ready for delivery on 2025-04-19, on or before your requested date.
+We are happy to quote alternatives or a later delivery date for the other lines.
+Pricing was checked against 3 similar past quote(s)."
+20,2025-04-17,43918.35,4690.05,"PARTIALLY FULFILLED: 1 of 3 requested lines are booked; 2 are not.
+Request date 2025-04-17; requested delivery by 2025-05-15.
+Booked (available):
+- Line 1: 5,000 ""flyers"" -> 5,000 x Flyers at $0.15 = $750.00.
+Not available (product or specification not offered):
+- Line 2: 2,000 ""posters"": this product is not in our catalog.
+- Line 3: 10,000 ""tickets"": this product is not in our catalog.
+Price: subtotal $750.00; bulk discount 10% for 5,000 units (-$75.00); total charged $675.00. This price covers only the booked line(s) 1, not the full request; the other lines were not priced or charged.
+Booked items will be ready for delivery on 2025-04-24, on or before your requested date.
+We are happy to quote alternatives or a later delivery date for the other lines.
+Pricing was checked against 3 similar past quote(s)."

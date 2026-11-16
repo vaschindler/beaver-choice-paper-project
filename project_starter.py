@@ -588,31 +588,108 @@ def search_quote_history(search_terms: List[str], limit: int = 5) -> List[Dict]:
 ########################
 ########################
 
-
-from dataclasses import dataclass
+import json
 import re
+import uuid
+from dataclasses import dataclass, field
 
-try:
-    from smolagents import tool
-except ImportError:
-    # Keeps the deterministic evaluator runnable before optional dependencies install.
-    def tool(function):
-        return function
+from smolagents import OpenAIServerModel, ToolCallingAgent, tool
+from smolagents.monitoring import LogLevel
+
+dotenv.load_dotenv()
+
+CATALOG_PRICES = {item["item_name"]: float(item["unit_price"]) for item in paper_supplies}
+
+UNIT_MULTIPLIERS = {"sheet": 1, "unit": 1, "piece": 1, "roll": 1, "ream": 500}
+UNDEFINED_PACK_UNITS = {"packet", "pack", "box"}
+FAR_FUTURE = "9999-12-31"
 
 
 @dataclass
-class RequestedItem:
+class LineItem:
+    line_no: int
     quantity: int
+    unit: str
     requested_name: str
-    item_name: Optional[str] = None
+    catalog_item: Optional[str] = None
+    catalog_quantity: int = 0
+    unverified: List[str] = field(default_factory=list)
+    assumptions: List[str] = field(default_factory=list)
+    # pending, available, unsupported, late, out_of_stock
+    status: str = "pending"
+    reason: str = ""
+    unit_price: float = 0.0
+    line_total: float = 0.0
+    restock_quantity: int = 0
+    restock_arrival: Optional[str] = None
+
+    def describe_request(self) -> str:
+        unit = f" {self.unit}{'s' if self.quantity != 1 else ''} of" if self.unit else ""
+        return f'{self.quantity:,}{unit} "{self.requested_name}"'
 
 
 @dataclass
-class InventoryDecision:
-    items: list
-    unavailable: list
-    delivery_date: str | None
-    restocks: list
+class Case:
+    case_id: str
+    request_text: str
+    order_date: str = ""
+    deadline: str = ""
+    deadline_assumed: bool = False
+    lines: List[LineItem] = field(default_factory=list)
+    stage: str = "new"
+    subtotal: float = 0.0
+    discount_rate: float = 0.0
+    total: float = 0.0
+    history_matches: int = 0
+    errors: List[str] = field(default_factory=list)
+    fulfillment_date: Optional[str] = None
+    report: Optional[dict] = None
+    response: Optional[str] = None
+
+    @property
+    def available_lines(self) -> List[LineItem]:
+        return [line for line in self.lines if line.status == "available"]
+
+    @property
+    def unavailable_lines(self) -> List[LineItem]:
+        return [line for line in self.lines if line.status not in ("available", "pending")]
+
+
+CASES: Dict[str, Case] = {}
+
+STAGE_ORDER = ["new", "parsed", "assessed", "quoted", "fulfilled", "reported", "responded"]
+
+
+def _get_case(case_id: str, required_stage: str) -> Case:
+    # the LLM sometimes mangles the id, fall back to the current case
+    match = re.search(r"[0-9a-f]{8}", str(case_id).lower())
+    case = CASES.get(match.group(0)) if match else None
+    if case is None and CURRENT_CASE_ID in CASES:
+        case = CASES[CURRENT_CASE_ID]
+        case.errors.append(f"unrecognised case_id {case_id!r}; used current case")
+    if case is None:
+        raise ValueError(f"Unknown case_id '{case_id}'.")
+    if STAGE_ORDER.index(case.stage) < STAGE_ORDER.index(required_stage):
+        message = (
+            f"Case {case.case_id} is at stage '{case.stage}', but this step needs "
+            f"stage '{required_stage}'. Run the earlier steps first."
+        )
+        case.errors.append(message)
+        raise ValueError(message)
+    return case
+
+
+def _already_done(case: Case, required_stage: str) -> Optional[str]:
+    if case.stage == required_stage:
+        return None
+    hint = NEXT_STEP_HINT.get(case.stage, "return the composed response")
+    return (f"This step was already completed for case_id {case.case_id} "
+            f"(current stage '{case.stage}'). Do not repeat it; next: {hint}.")
+
+
+########################
+# Tools wrapping the starter helper functions
+########################
 
 
 @tool
@@ -654,7 +731,7 @@ def cash_balance_tool(as_of_date: str) -> float:
     Args:
         as_of_date: Inclusive ISO date for the cash calculation.
     """
-    return get_cash_balance(as_of_date)
+    return float(get_cash_balance(as_of_date))
 
 
 @tool
@@ -690,7 +767,7 @@ def transaction_tool(
 
     Args:
         item_name: Exact catalog item name.
-        transaction_type: Either ``sales`` or ``stock_orders``.
+        transaction_type: Either 'sales' or 'stock_orders'.
         quantity: Number of units in the transaction.
         price: Total transaction price.
         date: ISO date of the transaction.
@@ -698,214 +775,613 @@ def transaction_tool(
     return create_transaction(item_name, transaction_type, quantity, price, date)
 
 
-class InventoryAgent:
-    """Checks stock, delivery feasibility, and safe replenishment options."""
+########################
+# Request parsing and catalog matching
+########################
 
-    def __init__(self, today: str):
-        self.today = today
+MONTH_DATE = r"[A-Z][a-z]+ \d{1,2}, \d{4}"
+DEADLINE_RE = re.compile(
+    rf"\b(?:by|before|no later than|needed by|deliver(?:ed)? by)\s+({MONTH_DATE})",
+    flags=re.IGNORECASE,
+)
+SIZE_RE = re.compile(
+    r"\b(a[0-9])\b"
+    r"|(\d+(?:\.\d+)?)\s*(?:\"|''|in(?:ch(?:es)?)?)?\s*x\s*(\d+(?:\.\d+)?)\s*(?:\"|''|in(?:ch(?:es)?)?)?",
+    flags=re.IGNORECASE,
+)
+UNIT_WORDS = r"sheets?|reams?|rolls?|boxes|box|packets?|packs?|units?|pieces?"
+ITEM_END = r"(?=\s+and\s+\d|\s+along with\b|\s+for\b|\s+by\b|\s+-\s|\s*[,\n;]|\.(?!\d)|$)"
+LINE_RE = re.compile(
+    rf"(?<![\w.%\-])(\d[\d,]*)\s+"
+    rf"(?:({UNIT_WORDS})\s+of\s+([A-Za-z0-9\"][^,\n;]*?)|(?!(?:{UNIT_WORDS})\b)([A-Za-z][^,\n;]*?))"
+    rf"{ITEM_END}",
+    flags=re.IGNORECASE,
+)
 
-    def inspect(self, requested: list[RequestedItem], deadline: str) -> InventoryDecision:
-        inventory = inventory_snapshot_tool(deadline)
-        catalog = {name.lower(): name for name in inventory}
-        aliases = {
-            "a4 glossy paper": "Glossy paper",
-            "glossy a4 paper": "Glossy paper",
-            "a4 paper": "A4 paper",
-            "a4 printing paper": "A4 paper",
-            "a4 size printer paper": "A4 paper",
-            "a4 printer paper": "A4 paper",
-            "white printer paper": "A4 paper",
-            "printer paper": "A4 paper",
-            "standard printer paper": "A4 paper",
-            "standard printing paper": "A4 paper",
-            "colored cardstock": "Cardstock",
-            "recycled cardstock": "Cardstock",
-            "high-quality cardstock": "Cardstock",
-            "sturdy cardstock": "Cardstock",
-            "heavy cardstock": "Cardstock",
-            "white cardstock": "Cardstock",
-            "cardstock": "Cardstock",
-            "high-quality glossy paper": "Glossy paper",
-            "poster board": "Large poster paper (24x36 inches)",
-            "poster boards": "Large poster paper (24x36 inches)",
-            "kraft paper envelopes": "Kraft paper",
-        }
-        items, unavailable, restocks = [], [], []
-        latest_delivery = self.today
-        cash = cash_balance_tool(self.today)
-        catalog = {item["item_name"].lower(): item["item_name"] for item in paper_supplies}
-        for request in requested:
-            key = re.sub(r"\s*\([^)]*\)", "", request.requested_name.lower())
-            key = re.sub(
-                r"\b(high-quality|sturdy|white|colorful|assorted|various|size|in)\b",
-                "",
-                key,
-            )
-            key = re.sub(r"\s+", " ", key).strip(" ,")
-            if "cardstock" in key:
-                key = "cardstock"
-            elif "glossy paper" in key:
-                key = "glossy paper"
-            canonical = aliases.get(key)
-            if canonical is None and key in catalog:
-                canonical = catalog[key]
-            if canonical is None or canonical.lower() not in catalog:
-                unavailable.append(f"{request.quantity} x {request.requested_name} (not stocked)")
-                continue
-            canonical = catalog[canonical.lower()]
-            # Include already committed arrivals and sales through the promised
-            # date so multiple orders cannot reserve the same future stock.
-            stock = item_stock_tool(canonical, deadline)
-            if stock < request.quantity:
-                shortage = request.quantity - stock
-                delivery = supplier_delivery_tool(self.today, shortage)
-                price = float(next(x["unit_price"] for x in paper_supplies
-                                   if x["item_name"] == canonical))
-                if delivery <= deadline and shortage * price <= cash:
-                    restocks.append((canonical, shortage, shortage * price, delivery))
-                    stock += shortage
-                else:
-                    unavailable.append(
-                        f"{request.quantity} x {request.requested_name} "
-                        f"(stock {stock}; supplier delivery {delivery})"
-                    )
-                    continue
-            items.append((canonical, request.quantity))
-            latest_delivery = max(latest_delivery, self.today)
-        return InventoryDecision(items, unavailable, latest_delivery, restocks)
+# not substituted, line is rejected
+MATERIAL_WORDS = {"recycled", "biodegradable", "eco-friendly", "compostable", "100%"}
+# matched, but listed as not confirmed in the response
+SOFT_WORDS = {
+    "high-quality", "quality", "sturdy", "heavy", "heavyweight", "white", "colorful",
+    "colourful", "assorted", "various", "colors", "colours", "bright", "premium",
+}
+FILLER_WORDS = {"size", "sized", "standard", "in", "of", "the", "a", "an", "for", "signage"}
+
+NAME_ALIASES = {
+    "paper": "A4 paper",
+    "printer paper": "A4 paper",
+    "printing paper": "A4 paper",
+    "copy paper": "A4 paper",
+    "streamers": "Party streamers",
+    "washi tape": "Decorative adhesive tape (washi tape)",
+    "decorative washi tape": "Decorative adhesive tape (washi tape)",
+    "napkins": "Paper napkins",
+    "table napkins": "Paper napkins",
+    "cups": "Paper cups",
+    "plates": "Paper plates",
+    "folders": "Presentation folders",
+}
+GENERIC_SHEET_ALIASES = {"paper", "printer paper", "printing paper", "copy paper"}
 
 
-class QuoteAgent:
-    """Produces transparent quotes using history and quantity-based discounts."""
-
-    def quote(self, requested: list[RequestedItem], decision: InventoryDecision) -> tuple[float, str]:
-        terms = [item.requested_name for item in requested]
-        history = quote_history_tool(terms, limit=3)
-        prices = {item["item_name"]: item["unit_price"] for item in paper_supplies}
-        subtotal = sum(quantity * prices[name] for name, quantity in decision.items)
-        total_units = sum(quantity for _, quantity in decision.items)
-        discount = 0.10 if total_units >= 1000 else 0.05 if total_units >= 500 else 0.0
-        total = round(subtotal * (1 - discount), 2)
-        history_note = f" Compared with {len(history)} similar historical quote(s)." if history else ""
-        explanation = (
-            f"Subtotal ${subtotal:.2f}; bulk discount {discount:.0%}; "
-            f"quoted total ${total:.2f}.{history_note}"
-        )
-        return total, explanation
+def _catalog_index() -> Dict[str, tuple]:
+    index = {}
+    for name in CATALOG_PRICES:
+        lowered = name.lower()
+        size = None
+        size_match = SIZE_RE.search(lowered)
+        if size_match:
+            size = _size_token(size_match)
+        base = re.sub(r"\([^)]*\)", "", lowered)
+        base = SIZE_RE.sub("", base)
+        base = re.sub(r"\s+", " ", base).strip()
+        index[base] = (name, size)
+        index[lowered] = (name, size)
+    return index
 
 
-class FulfillmentAgent:
-    """Commits supplier purchases and sales only after all constraints pass."""
-
-    def fulfill(self, decision: InventoryDecision, total: float, order_date: str) -> str:
-        fulfillment_date = max(
-            [delivery for _, _, _, delivery in decision.restocks] or [order_date]
-        )
-        for item_name, quantity, cost, delivery in decision.restocks:
-            transaction_tool(item_name, "stock_orders", quantity, cost, delivery)
-        subtotal = sum(
-            quantity * next(item["unit_price"] for item in paper_supplies
-                            if item["item_name"] == item_name)
-            for item_name, quantity in decision.items
-        )
-        line_revenues = [
-            round(
-                total
-                * (
-                    quantity
-                    * next(item["unit_price"] for item in paper_supplies
-                           if item["item_name"] == item_name)
-                )
-                / subtotal,
-                2,
-            )
-            for item_name, quantity in decision.items
-        ]
-        line_revenues[-1] = round(total - sum(line_revenues[:-1]), 2)
-        for (item_name, quantity), line_revenue in zip(
-            decision.items, line_revenues
-        ):
-            transaction_tool(
-                item_name, "sales", quantity, line_revenue, fulfillment_date
-            )
-        return "fulfilled"
+def _size_token(match: re.Match) -> str:
+    if match.group(1):
+        return match.group(1).lower()
+    return f"{float(match.group(2)):g}x{float(match.group(3)):g}"
 
 
-class ReportingAgent:
-    """Runs the required inventory, cash, and global financial health checks."""
-
-    def snapshot(self, as_of_date: str) -> dict:
-        return financial_report_tool(as_of_date)
+CATALOG_INDEX = _catalog_index()
 
 
-def parse_requested_items(request: str) -> list[RequestedItem]:
-    """Extract quantity/name pairs from the plain-text customer request."""
-    request = re.sub(r"\(Date of request:.*?\)", "", request, flags=re.IGNORECASE)
-    request = re.sub(
-        r"\b(?:by|before|needed by|deliver(?:ed)? by)\s+[A-Z][a-z]+ \d{1,2}, \d{4}",
-        "",
-        request,
-        flags=re.IGNORECASE,
-    )
-    request = re.sub(
-        r",\s+(?=(?:recycled|assorted|various|white|colored|biodegradable)\b)",
-        " ",
-        request,
-        flags=re.IGNORECASE,
-    )
-    patterns = [
-        r"(?<![A-Za-z0-9])(\d[\d,]*)\s+(?:sheets?|reams?|rolls?|boxes?|packets?|units?)\s+of\s+"
-        r"([A-Za-z0-9][^,\n.;]*?)(?=\s+and\s+\d|\s+for\b|\s+by\b|[,\n.;]|$)",
-        r"(?<![A-Za-z0-9])(\d[\d,]*)\s+(?!sheets?\b|reams?\b|rolls?\b|boxes?\b|packets?\b|units?\b)"
-        r"([A-Za-z][^,\n.;]*?)(?=\s+and\s+\d|\s+for\b|\s+by\b|[,\n.;]|$)",
-    ]
-    found = []
-    for pattern in patterns:
-        found.extend(re.findall(pattern, request, flags=re.IGNORECASE))
-    result = []
-    seen = set()
-    for quantity, name in found:
-        quantity = int(quantity.replace(",", ""))
-        name = re.sub(r"\s+", " ", name).strip(" -")
-        key = (quantity, name.lower())
-        if quantity > 0 and key not in seen:
-            result.append(RequestedItem(quantity, name))
-            seen.add(key)
+def _singular(phrase: str) -> str:
+    return " ".join(word[:-1] if word.endswith("s") and not word.endswith("ss") else word
+                    for word in phrase.split())
+
+
+def _lookup(base: str) -> Optional[tuple]:
+    for candidate in (base, _singular(base)):
+        if candidate in NAME_ALIASES:
+            name = NAME_ALIASES[candidate]
+            return name, CATALOG_INDEX[name.lower()][1], candidate in GENERIC_SHEET_ALIASES
+        if candidate in CATALOG_INDEX:
+            name, size = CATALOG_INDEX[candidate]
+            return name, size, False
+    return None
+
+
+@dataclass
+class MatchResult:
+    catalog_item: Optional[str]
+    matched: bool
+    reason: str = ""
+    unverified: List[str] = field(default_factory=list)
+    assumptions: List[str] = field(default_factory=list)
+
+
+def _attribute_phrases(words: List[str]) -> List[str]:
+    phrases: List[str] = []
+    for word in words:
+        if word not in SOFT_WORDS:
+            continue
+        if word in {"colors", "colours"} and phrases and phrases[-1] in {"assorted", "various", "bright"}:
+            phrases[-1] = f"{phrases[-1]} {word}"
+        else:
+            phrases.append(word)
+    return list(dict.fromkeys(phrases))
+
+
+def match_catalog_item(requested_name: str) -> MatchResult:
+    text = requested_name.lower().replace("\u201d", '"').replace("\u201c", '"')
+    descriptors = " ".join(re.findall(r"\(([^)]*)\)", text))
+    text = re.sub(r"\([^)]*\)", " ", text)
+    full = f"{text} {descriptors}"
+
+    sizes = [_size_token(m) for m in SIZE_RE.finditer(full)]
+    requested_size = sizes[0] if sizes else None
+    words = re.findall(r"[a-z0-9%][a-z0-9%\-]*", SIZE_RE.sub(" ", text))
+    descriptor_words = re.findall(r"[a-z0-9%][a-z0-9%\-]*", SIZE_RE.sub(" ", descriptors))
+
+    soft = _attribute_phrases(words) + _attribute_phrases(descriptor_words)
+    materials = [w for w in words + descriptor_words if w in MATERIAL_WORDS]
+    core = [w for w in words if w not in SOFT_WORDS and w not in FILLER_WORDS]
+    base_with_material = " ".join(core)
+    base_without_material = " ".join(w for w in core if w not in MATERIAL_WORDS)
+
+    found = _lookup(base_with_material)
+    if found is None and materials:
+        plain = _lookup(base_without_material)
+        if plain is not None and not all(m in plain[0].lower() for m in materials):
+            return MatchResult(None, False, (
+                f"we do not stock a {' '.join(materials)} version; our catalog item "
+                f"'{plain[0]}' does not meet that specification"
+            ))
+    if found is None:
+        return MatchResult(None, False, "this product is not in our catalog")
+
+    catalog_name, catalog_size, generic_sheet = found
+    result = MatchResult(catalog_name, True)
+    if requested_size:
+        if catalog_size and requested_size != catalog_size:
+            return MatchResult(None, False, (
+                f"size {requested_size.upper()} is not offered; the closest catalog item "
+                f"'{catalog_name}' is a different size"
+            ))
+        if not catalog_size and requested_size != "a4":
+            return MatchResult(None, False, (
+                f"size {requested_size.upper()} is not offered for '{catalog_name}'; "
+                f"only our standard sheet is available"
+            ))
+        if not catalog_size:
+            result.unverified.append("A4 size (the catalog lists this item without a size)")
+    elif generic_sheet:
+        result.assumptions.append("no size was given, so standard A4 sheets were quoted")
+    if materials:
+        missing = [m for m in materials if m not in catalog_name.lower()]
+        if missing:
+            return MatchResult(None, False, (
+                f"we do not stock a {' '.join(missing)} version of '{catalog_name}'"
+            ))
+    result.unverified.extend(soft)
     return result
 
 
-def call_multi_agent_system(request: str) -> str:
-    """Orchestrator: parse, inspect, quote, fulfill, and report a customer request."""
-    date_match = re.search(r"Date of request:\s*(\d{4}-\d{2}-\d{2})", request)
-    order_date = date_match.group(1) if date_match else datetime.now().strftime("%Y-%m-%d")
-    deadline_match = re.search(
-        r"(?:by|before|needed by|deliver(?:ed)? by)\s+([A-Z][a-z]+ \d{1,2}, \d{4})",
-        request,
+def parse_line_items(request: str) -> List[LineItem]:
+    text = re.sub(r"\(Date of request:.*?\)", "", request, flags=re.IGNORECASE)
+    text = DEADLINE_RE.sub("", text)
+    text = re.sub(MONTH_DATE, "", text)
+    text = text.replace("”", '"').replace("“", '"')
+    # "high-quality, recycled cardstock" is one item
+    text = re.sub(
+        r",\s+(?=(?:recycled|assorted|various|white|colored|biodegradable|glossy|matte)\b)",
+        " ",
+        text,
         flags=re.IGNORECASE,
     )
-    deadline = order_date
+    lines = []
+    for match in LINE_RE.finditer(text):
+        quantity = int(match.group(1).replace(",", ""))
+        unit = (match.group(2) or "").lower()
+        unit = {"boxes": "box"}.get(unit, unit.rstrip("s") if unit else "")
+        name = match.group(3) or match.group(4)
+        name = re.sub(r"\s+", " ", name).strip(" -")
+        if quantity > 0 and name:
+            lines.append(LineItem(len(lines) + 1, quantity, unit, name))
+    return lines
+
+
+########################
+# Agent tools
+########################
+
+
+@tool
+def parse_request_tool(case_id: str) -> str:
+    """Orchestrator tool: parse the customer's request in a case into dated line items.
+
+    Args:
+        case_id: Identifier of the case file created for this customer request.
+    """
+    case = _get_case(case_id, "new")
+    if (done := _already_done(case, "new")):
+        return done
+    date_match = re.search(r"Date of request:\s*(\d{4}-\d{2}-\d{2})", case.request_text)
+    case.order_date = date_match.group(1) if date_match else datetime.now().strftime("%Y-%m-%d")
+    deadline_match = DEADLINE_RE.search(case.request_text)
     if deadline_match:
-        deadline = datetime.strptime(deadline_match.group(1), "%B %d, %Y").strftime("%Y-%m-%d")
-    requested = parse_requested_items(request)
-    inventory_agent = InventoryAgent(order_date)
-    decision = inventory_agent.inspect(requested, deadline)
-    quote_agent = QuoteAgent()
-    total, explanation = quote_agent.quote(requested, decision)
-    if decision.unavailable or not decision.items:
-        reason = "; ".join(decision.unavailable) or "No recognizable items were requested."
-        return f"UNFULFILLED: {reason} Quote not finalized. {explanation}"
-    if decision.delivery_date and decision.delivery_date > deadline:
-        return f"UNFULFILLED: supplier delivery {decision.delivery_date} misses deadline {deadline}."
-    FulfillmentAgent().fulfill(decision, total, order_date)
-    ReportingAgent().snapshot(order_date)
-    names = ", ".join(f"{quantity} x {name}" for name, quantity in decision.items)
-    return f"FULFILLED: {names}. Total ${total:.2f}. Delivery by {deadline}. {explanation}"
+        case.deadline = datetime.strptime(deadline_match.group(1), "%B %d, %Y").strftime("%Y-%m-%d")
+    else:
+        case.deadline = (datetime.strptime(case.order_date, "%Y-%m-%d") + timedelta(days=7)).strftime("%Y-%m-%d")
+        case.deadline_assumed = True
+    case.lines = parse_line_items(case.request_text)
+    case.stage = "parsed"
+    return json.dumps({
+        "case_id": case.case_id,
+        "order_date": case.order_date,
+        "deadline": case.deadline,
+        "deadline_assumed": case.deadline_assumed,
+        "line_items": [line.describe_request() for line in case.lines],
+    })
+
+
+@tool
+def assess_inventory_tool(case_id: str) -> str:
+    """Inventory tool: match each line to the catalog, check stock and supplier lead times.
+
+    Uses the starter stock, delivery-date and cash helpers. A shortage is covered by
+    a supplier restock only if it arrives by the customer deadline and is affordable.
+
+    Args:
+        case_id: Identifier of the case file prepared by the orchestrator.
+    """
+    case = _get_case(case_id, "parsed")
+    if (done := _already_done(case, "parsed")):
+        return done
+    cash_left = cash_balance_tool(case.order_date)
+    reserved: Dict[str, int] = {}
+    for line in case.lines:
+        line.restock_quantity, line.restock_arrival = 0, None
+        match = match_catalog_item(line.requested_name)
+        line.catalog_item = match.catalog_item
+        line.unverified, line.assumptions = list(match.unverified), list(match.assumptions)
+        if not match.matched:
+            line.status, line.reason = "unsupported", match.reason
+            continue
+        catalog_name = match.catalog_item
+        if line.unit in UNDEFINED_PACK_UNITS:
+            line.status = "unsupported"
+            line.reason = (f"a '{line.unit}' has no defined size for {catalog_name}; "
+                           f"please give the number of units")
+            continue
+        line.catalog_quantity = line.quantity * UNIT_MULTIPLIERS.get(line.unit, 1)
+        if line.unit == "ream":
+            line.assumptions.append("1 ream = 500 sheets")
+        # min over today, deadline and FAR_FUTURE so stock already sold to a
+        # later-dated order is not promised twice
+        on_hand = min(
+            item_stock_tool(catalog_name, case.order_date),
+            item_stock_tool(catalog_name, case.deadline),
+            item_stock_tool(catalog_name, FAR_FUTURE),
+        ) - reserved.get(catalog_name, 0)
+        on_hand = max(on_hand, 0)
+        in_stock = f"only {on_hand:,} in stock" if on_hand else "none in stock"
+        shortage = line.catalog_quantity - on_hand
+        if shortage > 0:
+            arrival = supplier_delivery_tool(case.order_date, shortage)
+            cost = round(shortage * CATALOG_PRICES[catalog_name], 2)
+            if arrival > case.deadline:
+                line.status = "late"
+                line.reason = (
+                    f"{in_stock}; a supplier restock of {shortage:,} would "
+                    f"arrive {arrival}, after your {case.deadline} deadline"
+                )
+                continue
+            if cost > cash_left:
+                line.status = "out_of_stock"
+                line.reason = f"{in_stock} and a restock of {shortage:,} cannot be funded right now"
+                continue
+            cash_left -= cost
+            line.restock_quantity, line.restock_arrival = shortage, arrival
+        reserved[catalog_name] = reserved.get(catalog_name, 0) + line.catalog_quantity
+        line.status = "available"
+    case.stage = "assessed"
+    return json.dumps([
+        {
+            "line": line.line_no,
+            "requested": line.describe_request(),
+            "catalog_item": line.catalog_item,
+            "status": line.status,
+            "reason": line.reason,
+            "unverified_attributes": line.unverified,
+            "restock": line.restock_quantity,
+            "restock_arrival": line.restock_arrival,
+        }
+        for line in case.lines
+    ])
+
+
+@tool
+def price_quote_tool(case_id: str) -> str:
+    """Quote tool: price available lines from the catalog, apply bulk discounts, compare history.
+
+    Discount tiers on total units: 500+ units 5%, 1000+ units 10%.
+
+    Args:
+        case_id: Identifier of the case file already assessed by the inventory agent.
+    """
+    case = _get_case(case_id, "assessed")
+    if (done := _already_done(case, "assessed")):
+        return done
+    for line in case.available_lines:
+        line.unit_price = CATALOG_PRICES[line.catalog_item]
+        line.line_total = round(line.catalog_quantity * line.unit_price, 2)
+    total_units = sum(line.catalog_quantity for line in case.available_lines)
+    case.subtotal = round(sum(line.line_total for line in case.available_lines), 2)
+    case.discount_rate = 0.10 if total_units >= 1000 else 0.05 if total_units >= 500 else 0.0
+    case.total = round(case.subtotal * (1 - case.discount_rate), 2)
+    terms = [line.catalog_item for line in case.available_lines] or [
+        line.requested_name for line in case.lines
+    ]
+    case.history_matches = len(quote_history_tool(terms, limit=3))
+    case.stage = "quoted"
+    return json.dumps({
+        "subtotal": case.subtotal,
+        "discount_rate": case.discount_rate,
+        "total": case.total,
+        "similar_historical_quotes": case.history_matches,
+    })
+
+
+@tool
+def fulfill_order_tool(case_id: str) -> str:
+    """Fulfillment tool: record supplier restocks and sales for every available line.
+
+    Writes to the database only through the starter create_transaction helper and
+    refuses to run twice for the same case.
+
+    Args:
+        case_id: Identifier of a quoted case file.
+    """
+    case = _get_case(case_id, "quoted")
+    if case.stage != "quoted":
+        return f"Case {case_id} is already at stage '{case.stage}'; nothing recorded again."
+    lines = case.available_lines
+    if not lines:
+        case.stage = "fulfilled"
+        return "No available line items; no transactions recorded."
+    case.fulfillment_date = max(
+        [line.restock_arrival for line in lines if line.restock_arrival] + [case.order_date]
+    )
+    for line in lines:
+        if line.restock_quantity:
+            transaction_tool(
+                line.catalog_item, "stock_orders", line.restock_quantity,
+                round(line.restock_quantity * line.unit_price, 2), line.restock_arrival,
+            )
+    revenues = [round(line.line_total * (1 - case.discount_rate), 2) for line in lines]
+    revenues[-1] = round(case.total - sum(revenues[:-1]), 2)
+    for line, revenue in zip(lines, revenues):
+        transaction_tool(line.catalog_item, "sales", line.catalog_quantity, revenue, case.fulfillment_date)
+    case.stage = "fulfilled"
+    return json.dumps({"sales_recorded": len(lines), "fulfillment_date": case.fulfillment_date})
+
+
+@tool
+def business_status_tool(case_id: str) -> str:
+    """Reporting tool: produce the post-order cash, inventory and financial health report.
+
+    Args:
+        case_id: Identifier of a fulfilled case file.
+    """
+    case = _get_case(case_id, "fulfilled")
+    if (done := _already_done(case, "fulfilled")):
+        return done
+    as_of = case.fulfillment_date or case.order_date
+    report = financial_report_tool(as_of)
+    case.report = {
+        "as_of": as_of,
+        "cash_balance": round(float(report["cash_balance"]), 2),
+        "inventory_value": round(float(report["inventory_value"]), 2),
+        "total_assets": round(float(report["total_assets"]), 2),
+    }
+    case.stage = "reported"
+    return json.dumps(case.report)
+
+
+@tool
+def compose_response_tool(case_id: str) -> str:
+    """Orchestrator tool: build the final customer-facing response for a reported case.
+
+    Args:
+        case_id: Identifier of a case that has been fulfilled and reported.
+    """
+    case = _get_case(case_id, "reported")
+    if case.stage == "responded" and case.response:
+        return case.response
+    available, unavailable = case.available_lines, case.unavailable_lines
+    if available and not unavailable:
+        status = "FULFILLED: all requested lines are booked"
+    elif available:
+        status = (f"PARTIALLY FULFILLED: {len(available)} of {len(case.lines)} requested lines "
+                  f"are booked; {len(unavailable)} "
+                  f"{'is' if len(unavailable) == 1 else 'are'} not")
+    else:
+        status = "UNFULFILLED: order not booked, nothing charged"
+
+    deadline_note = " (assumed, as no date was given)" if case.deadline_assumed else ""
+    parts = [f"{status}.",
+             f"Request date {case.order_date}; requested delivery by {case.deadline}{deadline_note}."]
+    if not case.lines:
+        parts.append("We could not find any item with a quantity in your request; "
+                     "please list each product with the quantity you need.")
+
+    def heading(title: str, lines: List[LineItem]) -> None:
+        if lines:
+            parts.append(f"{title}:")
+            for line in lines:
+                parts.append(f"- Line {line.line_no}: {line.describe_request()}: {line.reason}.")
+
+    if available:
+        parts.append("Booked (available):")
+        for line in available:
+            text = (f"- Line {line.line_no}: {line.describe_request()} -> "
+                    f"{line.catalog_quantity:,} x {line.catalog_item} at ${line.unit_price:,.2f} "
+                    f"= ${line.line_total:,.2f}.")
+            if line.assumptions:
+                text += " Assumed: " + "; ".join(line.assumptions) + "."
+            if line.unverified:
+                text += (" Not confirmed by our catalog: " + ", ".join(line.unverified)
+                         + ". Our catalog item is the generic version; tell us if any of these is essential.")
+            parts.append(text)
+    heading("Cannot be delivered by your deadline (late)", [l for l in unavailable if l.status == "late"])
+    heading("Out of stock (cannot be restocked)", [l for l in unavailable if l.status == "out_of_stock"])
+    heading("Not available (product or specification not offered)",
+            [l for l in unavailable if l.status == "unsupported"])
+
+    if available:
+        if case.discount_rate:
+            discount = (f"bulk discount {case.discount_rate:.0%} for "
+                        f"{sum(l.catalog_quantity for l in available):,} units "
+                        f"(-${case.subtotal - case.total:,.2f})")
+        else:
+            discount = "no bulk discount (5% applies from 500 units, 10% from 1,000 units)"
+        scope = ("" if not unavailable else
+                 f" This price covers only the booked line(s) "
+                 f"{', '.join(str(l.line_no) for l in available)}, not the full request; "
+                 f"the other lines were not priced or charged.")
+        parts.append(f"Price: subtotal ${case.subtotal:,.2f}; {discount}; "
+                     f"total charged ${case.total:,.2f}.{scope}")
+        parts.append(f"Booked items will be ready for delivery on {case.fulfillment_date}, "
+                     f"on or before your requested date.")
+        if unavailable:
+            parts.append("We are happy to quote alternatives or a later delivery date for the other lines.")
+    else:
+        parts.append("We are happy to quote catalog alternatives or a later delivery date.")
+    if case.history_matches and available:
+        parts.append(f"Pricing was checked against {case.history_matches} similar past quote(s).")
+    case.response = "\n".join(parts)
+    case.stage = "responded"
+    return case.response
+
+
+########################
+# Agents
+########################
+
+ORCHESTRATOR_INSTRUCTIONS = """You are the Orchestrator of Munder Difflin's paper sales team.
+For the case_id you are given, run this exact sequence, one step at a time:
+1. Call parse_request_tool(case_id).
+2. Delegate to inventory_agent with a task containing the case_id.
+3. Delegate to quote_agent with a task containing the case_id.
+4. Delegate to fulfillment_agent with a task containing the case_id (it records only confirmed lines; call it even if nothing is available).
+5. Delegate to reporting_agent with a task containing the case_id.
+6. Call compose_response_tool(case_id) and return its text unchanged with final_answer.
+Never invent prices, stock levels, or dates; they come only from tools and agents."""
+
+INVENTORY_INSTRUCTIONS = """You are the Inventory agent. Given a case_id, call assess_inventory_tool(case_id) once.
+Use the other stock, delivery or cash tools only if assess_inventory_tool returns an error.
+Then immediately call final_answer with a one-sentence summary of the tool result."""
+
+QUOTE_INSTRUCTIONS = """You are the Quote agent. Given a case_id, call price_quote_tool(case_id) once
+(it already consults quote history). Then immediately call final_answer with the subtotal,
+discount and total exactly as the tool returned them."""
+
+FULFILLMENT_INSTRUCTIONS = """You are the Fulfillment agent. Given a case_id, call fulfill_order_tool(case_id) exactly once.
+Then immediately call final_answer with a one-sentence summary of the tool result."""
+
+REPORTING_INSTRUCTIONS = """You are the Reporting agent. Given a case_id, call business_status_tool(case_id) once.
+Then immediately call final_answer with the cash balance, inventory value and total assets it returned."""
+
+
+def build_model() -> OpenAIServerModel:
+    return OpenAIServerModel(
+        model_id=os.getenv("OPENAI_MODEL", "gpt-4o-mini"),
+        api_base=os.getenv("OPENAI_API_BASE", "https://openai.vocareum.com/v1"),
+        api_key=os.getenv("UDACITY_OPENAI_API_KEY"),
+        temperature=0,
+        parallel_tool_calls=False,
+    )
+
+
+NEXT_STEP_HINT = {
+    "new": "call parse_request_tool",
+    "parsed": "delegate to inventory_agent",
+    "assessed": "delegate to quote_agent",
+    "quoted": "delegate to fulfillment_agent",
+    "fulfilled": "delegate to reporting_agent",
+    "reported": "call compose_response_tool",
+}
+CURRENT_CASE_ID: Optional[str] = None
+
+
+def response_composed_check(final_answer, memory, agent=None) -> bool:
+    case = CASES.get(CURRENT_CASE_ID or "")
+    if case is None or case.stage == "responded":
+        return True
+    raise ValueError(
+        f"The workflow for case_id {case.case_id} is not finished (stage '{case.stage}'). "
+        f"Next you must {NEXT_STEP_HINT[case.stage]}, one step at a time, then return "
+        f"the text of compose_response_tool."
+    )
+
+
+def build_agent_team(model=None) -> ToolCallingAgent:
+    model = model or build_model()
+    common = {"model": model, "max_steps": 4, "verbosity_level": LogLevel.OFF,
+              "max_tool_threads": 1}
+    inventory_agent = ToolCallingAgent(
+        tools=[assess_inventory_tool, item_stock_tool, inventory_snapshot_tool,
+               supplier_delivery_tool, cash_balance_tool],
+        name="inventory_agent",
+        description="Checks catalog match, stock levels and supplier lead times for a case. Pass the case_id.",
+        instructions=INVENTORY_INSTRUCTIONS,
+        **common,
+    )
+    quote_agent = ToolCallingAgent(
+        tools=[price_quote_tool, quote_history_tool],
+        name="quote_agent",
+        description="Prices the available lines of a case with bulk discounts and quote history. Pass the case_id.",
+        instructions=QUOTE_INSTRUCTIONS,
+        **common,
+    )
+    fulfillment_agent = ToolCallingAgent(
+        tools=[fulfill_order_tool],
+        name="fulfillment_agent",
+        description="Records supplier restocks and sales transactions for a quoted case. Pass the case_id.",
+        instructions=FULFILLMENT_INSTRUCTIONS,
+        **common,
+    )
+    reporting_agent = ToolCallingAgent(
+        tools=[business_status_tool, financial_report_tool, cash_balance_tool],
+        name="reporting_agent",
+        description="Reports cash, inventory value and total assets after a case is fulfilled. Pass the case_id.",
+        instructions=REPORTING_INSTRUCTIONS,
+        **common,
+    )
+    return ToolCallingAgent(
+        tools=[parse_request_tool, compose_response_tool],
+        managed_agents=[inventory_agent, quote_agent, fulfillment_agent, reporting_agent],
+        name="orchestrator",
+        description="Coordinates the Munder Difflin sales workflow.",
+        instructions=ORCHESTRATOR_INSTRUCTIONS,
+        model=model,
+        max_steps=12,
+        verbosity_level=LogLevel.OFF,
+        max_tool_threads=1,
+        final_answer_checks=[response_composed_check],
+    )
+
+
+ORCHESTRATOR: Optional[ToolCallingAgent] = None
+
+
+def call_multi_agent_system(request: str) -> str:
+    global ORCHESTRATOR, CURRENT_CASE_ID
+    if ORCHESTRATOR is None:
+        ORCHESTRATOR = build_agent_team()
+    case_id = uuid.uuid4().hex[:8]
+    CASES[case_id] = Case(case_id=case_id, request_text=request)
+    CURRENT_CASE_ID = case_id
+    try:
+        ORCHESTRATOR.run(
+            f"case_id: {case_id}\nCustomer request:\n{request}\n"
+            "Process this case end to end, one step at a time, and return the "
+            "composed customer response."
+        )
+    except Exception as error:
+        print(f"Orchestrator error for case {case_id}: {error}")
+    case = CASES[case_id]
+    if case.response:
+        return case.response
+    print(f"Case {case_id} stopped at stage '{case.stage}' without a composed response. "
+          f"Tool errors: {case.errors or 'none'}")
+    booked = STAGE_ORDER.index(case.stage) >= STAGE_ORDER.index("fulfilled") and case.available_lines
+    return (
+        "PROCESSING INCOMPLETE: we could not finish processing your request automatically. "
+        + ("Your available items were booked; " if booked else "Nothing was booked or charged; ")
+        + "a team member will contact you with a complete confirmation."
+    )
 
 
 # Run your test scenarios by writing them here. Make sure to keep track of them.
 
 def run_test_scenarios():
-    
+
     print("Initializing Database...")
     init_database(db_engine)
     try:
@@ -914,7 +1390,7 @@ def run_test_scenarios():
             datetime.strptime(str(value), "%m/%d/%y").strftime("%Y-%m-%d")
             for value in quote_requests_sample["request_date"]
         ]
-        quote_requests_sample = quote_requests_sample.sort_values("request_date")
+        quote_requests_sample = quote_requests_sample.sort_values("request_date", kind="stable")
     except Exception as e:
         print(f"FATAL: Error loading test data: {e}")
         return
@@ -932,6 +1408,10 @@ def run_test_scenarios():
     ############
     ############
     ############
+
+    global ORCHESTRATOR
+    if ORCHESTRATOR is None:
+        ORCHESTRATOR = build_agent_team()
 
     results = []
     for idx, row in quote_requests_sample.iterrows():
@@ -954,12 +1434,14 @@ def run_test_scenarios():
         ############
         ############
 
+        started = time.perf_counter()
         response = call_multi_agent_system(request_with_date)
+        print(f"Agent time: {time.perf_counter() - started:.1f}s")
 
         # Update state
         report = generate_financial_report(request_date)
-        current_cash = report["cash_balance"]
-        current_inventory = report["inventory_value"]
+        current_cash = round(float(report["cash_balance"]), 2)
+        current_inventory = round(float(report["inventory_value"]), 2)
 
         print(f"Response: {response}")
         print(f"Updated Cash: ${current_cash:.2f}")

@@ -1,0 +1,52 @@
+---
+config:
+  flowchart:
+    wrappingWidth: 360
+    nodeSpacing: 30
+    rankSpacing: 55
+---
+flowchart TB
+    C(["Customer text request (with request date)"])
+    OT1[/"parse_request_tool · Orchestrator<br/>line items · units · deadline → shared case file"/]
+    O{{"ORCHESTRATOR AGENT · smolagents ToolCallingAgent<br/>manages the 4 worker agents · delegates by case_id in order 1 → 4"}}
+    C --> OT1 --> O
+
+    O -->|"1 · case_id"| INV
+    O -->|"2 · case_id"| Q
+    O -->|"3 · case_id"| F
+    O -->|"4 · case_id"| R
+
+    subgraph INVA["1 · INVENTORY AGENT · ToolCallingAgent"]
+        INV["Matches catalog items, checks stock<br/>and supplier lead time, plans restocks"]
+        IT[/"assess_inventory_tool<br/>item_stock_tool → get_stock_level<br/>inventory_snapshot_tool → get_all_inventory<br/>supplier_delivery_tool → get_supplier_delivery_date<br/>cash_balance_tool → get_cash_balance"/]
+        INV --> IT
+    end
+
+    subgraph QA["2 · QUOTE AGENT · ToolCallingAgent"]
+        Q["Prices available lines and<br/>applies bulk discounts 5% / 10%"]
+        QT[/"price_quote_tool<br/>quote_history_tool → search_quote_history"/]
+        Q --> QT
+    end
+
+    subgraph FA["3 · FULFILLMENT AGENT · ToolCallingAgent"]
+        F["Records supplier restocks and<br/>sales for confirmed lines only"]
+        FT[/"fulfill_order_tool<br/>transaction_tool → create_transaction"/]
+        F --> FT
+    end
+
+    subgraph RA["4 · REPORTING AGENT · ToolCallingAgent"]
+        R["Reports cash, inventory value<br/>and total assets after the order"]
+        RT[/"business_status_tool<br/>financial_report_tool → generate_financial_report<br/>cash_balance_tool → get_cash_balance"/]
+        R --> RT
+    end
+
+    IT <--> DB
+    QT <--> DB
+    FT <--> DB
+    RT <--> DB
+    DB[("SQLite database · munder_difflin.db")]
+
+    DB ~~~ OT2
+    RT -.->|"5 · all steps done"| OT2
+    OT2[/"compose_response_tool · Orchestrator<br/>builds the reply from the case file"/]
+    OT2 --> A(["Customer response: FULFILLED / PARTIALLY FULFILLED / UNFULFILLED<br/>every line with price or reason · discount · total · delivery date"])
